@@ -95,7 +95,7 @@
   <h1>PCL2 下载修复补丁</h1>
   <p class="sub">让 Plain Craft Launcher 2 的下载页与整合包安装重新工作</p>
   <p class="tags">图形化四步向导 · 按版本适配 · 自动备份 · 随时可回滚</p>
-  <p class="sub" style="margin-top:6px;font-size:14px">支持 PCL2 <code>2.99.0.0</code> / <code>2.99.0.1</code> 与 PCL-CE <code>2.15.1</code></p>
+  <p class="sub" style="margin-top:6px;font-size:14px">支持 PCL2 <code>2.99.1.1</code> / <code>2.99.0.1</code> / <code>2.99.0.0</code> 与 PCL-CE <code>2.15.1</code></p>
   <div class="btns">
     <a class="btn btn-primary" href="https://github.com/ShiraiFyuya/pcl2-patch/releases/latest">下载最新版本</a>
     <a class="btn btn-ghost" href="https://github.com/ShiraiFyuya/pcl2-patch">GitHub 仓库</a>
@@ -114,16 +114,18 @@
 </section>
 
 <section class="wrap">
-  <h2>支持版本<span class="en">Supported</span></h2>
+  <h2 id="support">支持列表<span class="en">Supported</span></h2>
   <table>
-    <thead><tr><th>PCL 版本</th><th>状态</th><th>补丁项</th><th>说明</th></tr></thead>
+    <thead><tr><th>启动器</th><th>版本</th><th>状态</th><th>补丁项</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td><code>PCL2 2.99.0.1</code></td><td>✅ 已适配</td><td>7</td><td>含「原版游戏」入口与启动页下载按钮的还原</td></tr>
-      <tr><td><code>PCL2 2.99.0.0</code></td><td>✅ 已适配</td><td>5</td><td>另 2 项该版本没有对应改动，自动跳过</td></tr>
-      <tr><td><code>PCL-CE 2.15.1</code></td><td>✅ 已适配</td><td>1</td><td>社区版（C# 重写、.NET 单文件包），解除地区限制判定</td></tr>
-      <tr><td>其它版本</td><td>⚠️ 未适配</td><td>—</td><td>工具会逐项显示能否定位，未适配项标红并写明原因</td></tr>
+      <tr><td>PCL2</td><td><code>2.99.1.1</code></td><td>✅ 已适配</td><td><b>4</b></td><td>新版限制改为 <code>HasDeveloperKey</code>，一处开关解锁下载页、整合包安装与本地导入</td></tr>
+      <tr><td>PCL2</td><td><code>2.99.0.1</code></td><td>✅ 已适配</td><td>7</td><td>还原「原版游戏」入口、启动页下载按钮，并恢复整合包安装分派</td></tr>
+      <tr><td>PCL2</td><td><code>2.99.0.0</code></td><td>✅ 已适配</td><td>5</td><td>另 2 项该版本没有对应改动，自动跳过</td></tr>
+      <tr><td>PCL-CE</td><td><code>2.15.1</code></td><td>✅ 已适配</td><td>1</td><td>社区版（C# 重写、.NET 单文件包），解除地区限制判定</td></tr>
+      <tr><td>其它</td><td>任意</td><td>⚠️ 未适配</td><td>—</td><td>拖进工具会逐项显示能否定位，未适配项标红并写明原因，不会强写</td></tr>
     </tbody>
   </table>
+  <p class="lead" style="margin-top:12px">版本号取自 exe 的「文件版本」（右键 → 属性 → 详细信息），工具界面顶部也会显示读取到的版本。</p>
 </section>
 
 <section class="wrap">
@@ -140,7 +142,7 @@
     <thead><tr><th>步骤</th><th>做什么</th></tr></thead>
     <tbody>
       <tr><td><b>① 选择文件</b></td><td>把启动器 exe 拖进虚线框，或点「浏览选择…」</td></tr>
-      <tr><td><b>② 体检结果</b></td><td>顶部显示识别到的启动器与版本（如 <code>PCL2 原版 · 2.99.0.1</code>）与结论（<code>已适配 · 7 项可写入</code>），下面逐项列出定位结果</td></tr>
+      <tr><td><b>② 体检结果</b></td><td>顶部显示识别到的启动器与版本（如 <code>PCL2 原版 · 2.99.1.1</code>）与结论（<code>已适配 · 4 项可写入</code>），下面逐项列出定位结果</td></tr>
       <tr><td><b>③ 确认并执行</b></td><td>核对目标路径与将写入的项，点「开始打补丁」，自动完成 <strong>备份 → 写入 → 自检</strong></td></tr>
       <tr><td><b>④ 完成</b></td><td>显示备份路径，可打开文件夹、复制路径或继续处理下一个文件</td></tr>
     </tbody>
