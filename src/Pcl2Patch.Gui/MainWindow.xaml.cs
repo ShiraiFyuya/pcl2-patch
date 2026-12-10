@@ -37,6 +37,9 @@ public partial class MainWindow : Window
     List<PatchOutcome> _outcomes = new();
     PatchRun _run;
 
+    bool NothingToDo => _outcomes.Count > 0 && _outcomes.All(x => x.State is PatchState.Already or PatchState.Skipped);
+    int ApplicableCount => _outcomes.Count(x => x.State == PatchState.Applied);
+
     public MainWindow()
     {
         InitializeComponent();
@@ -83,8 +86,7 @@ public partial class MainWindow : Window
                 StepHint.Text = "第 1 步，共 4 步 · 选择要打补丁的启动器";
                 break;
             case 2:
-                var nothing = _outcomes.Count > 0 && _outcomes.All(x => x.State is PatchState.Already or PatchState.Skipped);
-                BtnNext.Content = nothing ? "完成" : "下一步";
+                BtnNext.Content = NothingToDo ? "完成" : "下一步";
                 BtnNext.IsEnabled = !_busy;
                 StepHint.Text = "第 2 步，共 4 步 · 确认版本与逐项适配结果";
                 break;
@@ -160,10 +162,7 @@ public partial class MainWindow : Window
         if (_busy) return;
 
         _path = path;
-        _outcomes = new List<PatchOutcome>();
-        _run = null;
-        _rows.Clear();
-        LogBox.Clear();
+        ClearResults();
         GoStep(2); // 先切到体检页，显示读取中
 
         SetBusy(true, "读取中…");
@@ -171,22 +170,12 @@ public partial class MainWindow : Window
         {
             var options = BuildOptions();
 
-            var snapshot = await Task.Run(() => Patcher.Inspect(path));
-            _snapshot = snapshot;
-            FillVersionCard(snapshot);
-
-            // CE 的两个开关对应 PCL2 的补丁项，CE 上用不到
-            var isCe = snapshot.Kind == "CE 单文件";
-            ChkAutoUpdate.IsEnabled = !isCe;
-            ChkRowClick.IsEnabled = !isCe;
-
-            var outcomes = await Task.Run(() => Patcher.Probe(path, options));
-            _outcomes = outcomes;
+            var outcomes = await Task.Run(() => Patcher.Probe(path, options,
+                snapshot => Dispatcher.Invoke(() => FillVersionCard(snapshot))));
             ShowOutcomes(outcomes);
-            FillSummary(outcomes);
-            Log(nothingToDo(outcomes)
+            Log(NothingToDo
                 ? "该文件已处理过，无需再打补丁。"
-                : $"{outcomes.Count(x => x.State == PatchState.Applied)} 项适配通过。");
+                : $"{ApplicableCount} 项适配通过。");
         }
         catch (Exception ex)
         {
@@ -195,21 +184,19 @@ public partial class MainWindow : Window
             MessageBox.Show(this, "这个文件不是可识别的目标：\n\n" + ex.Message, "无法识别",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             GoStep(1);
-            BtnNext.IsEnabled = false;
         }
         finally
         {
             SetBusy(false);
-            GoStep(_step);
         }
     }
 
-    static bool nothingToDo(IEnumerable<PatchOutcome> outcomes) =>
-        outcomes.Any() && outcomes.All(x => x.State is PatchState.Already or PatchState.Skipped);
-
     void FillVersionCard(FileSnapshot snapshot)
     {
+        _snapshot = snapshot;
         var isCe = snapshot.Kind == "CE 单文件";
+        ChkAutoUpdate.IsEnabled = !isCe;
+        ChkRowClick.IsEnabled = !isCe;
         KindLabel.Text = isCe ? "PCL-CE" : "PCL2";
         KindBadgeText.Text = isCe ? "社区版" : "原版";
         KindBadge.Background = isCe
@@ -220,10 +207,9 @@ public partial class MainWindow : Window
         FileInfo.Text = $"{snapshot.Size:N0} 字节   ·   {snapshot.Sha256}";
     }
 
-    void FillSummary(IReadOnlyCollection<PatchOutcome> outcomes)
+    void FillSummary()
     {
-        var failed = outcomes.Count(x => x.State == PatchState.Failed);
-        var applied = outcomes.Count(x => x.State == PatchState.Applied);
+        var failed = _outcomes.Count(x => x.State == PatchState.Failed);
 
         if (failed > 0)
         {
@@ -231,7 +217,7 @@ public partial class MainWindow : Window
             AdaptState.Foreground = Orange;
             AdaptHint.Text = $"{failed} 项需要更新工具";
         }
-        else if (nothingToDo(outcomes))
+        else if (NothingToDo)
         {
             AdaptState.Text = "✅ 已是补丁状态";
             AdaptState.Foreground = Green;
@@ -241,36 +227,33 @@ public partial class MainWindow : Window
         {
             AdaptState.Text = "✅ 已适配";
             AdaptState.Foreground = Green;
-            AdaptHint.Text = $"{applied} 项可写入";
+            AdaptHint.Text = $"{ApplicableCount} 项可写入";
         }
     }
 
-    void ShowOutcomes(IEnumerable<PatchOutcome> outcomes)
+    void ShowOutcomes(List<PatchOutcome> outcomes)
     {
+        _outcomes = outcomes;
         _rows.Clear();
         foreach (var o in outcomes)
         {
+            var (mark, color) = o.State switch
+            {
+                PatchState.Applied => ("✓", Green),
+                PatchState.Already => ("=", Gray),
+                PatchState.Skipped => ("–", Gray),
+                _ => ("!", Red),
+            };
             _rows.Add(new Row
             {
-                Mark = o.State switch
-                {
-                    PatchState.Applied => "✓",
-                    PatchState.Already => "=",
-                    PatchState.Skipped => "–",
-                    _ => "!",
-                },
+                Mark = mark,
                 Title = o.Title,
                 Detail = o.Detail,
-                Color = o.State switch
-                {
-                    PatchState.Applied => Green,
-                    PatchState.Already => Gray,
-                    PatchState.Skipped => Gray,
-                    _ => Red,
-                },
+                Color = color,
             });
         }
         ResultsScroll.ScrollToTop();
+        FillSummary();
     }
 
     // ---------------------------------------------------------------- 底部按钮
@@ -282,7 +265,7 @@ public partial class MainWindow : Window
                 if (_path != null) await LoadFileAsync(_path);
                 break;
             case 2:
-                if (nothingToDo(_outcomes))
+                if (NothingToDo)
                 {
                     FillDone("无需处理", "这个文件已经是补丁状态。", null);
                     GoStep(4);
@@ -312,14 +295,18 @@ public partial class MainWindow : Window
     {
         _path = null;
         _snapshot = null;
-        _outcomes = new List<PatchOutcome>();
-        _run = null;
-        _rows.Clear();
-        LogBox.Clear();
+        ClearResults();
         ChkAutoUpdate.IsEnabled = true;
         ChkRowClick.IsEnabled = true;
         GoStep(1);
-        BtnNext.IsEnabled = false;
+    }
+
+    void ClearResults()
+    {
+        _outcomes = new();
+        _run = null;
+        _rows.Clear();
+        LogBox.Clear();
     }
 
     // ---------------------------------------------------------------- 第 3 步：确认 + 执行
@@ -373,7 +360,6 @@ public partial class MainWindow : Window
         finally
         {
             SetBusy(false);
-            GoStep(_step);
         }
     }
 
@@ -396,10 +382,8 @@ public partial class MainWindow : Window
         {
             var options = BuildOptions();
             var outcomes = await Task.Run(() => Patcher.Probe(_path, options));
-            _outcomes = outcomes;
             ShowOutcomes(outcomes);
-            FillSummary(outcomes);
-            Log($"体检完成：{outcomes.Count(x => x.State == PatchState.Applied)} 项适配通过");
+            Log($"体检完成：{ApplicableCount} 项适配通过");
         }
         catch (Exception ex)
         {
@@ -408,7 +392,6 @@ public partial class MainWindow : Window
         finally
         {
             SetBusy(false);
-            GoStep(_step);
         }
     }
 

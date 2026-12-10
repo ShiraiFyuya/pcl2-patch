@@ -22,7 +22,9 @@ public sealed class Ctx : IDisposable
 
     Ctx() { }
 
-    public static Ctx Open(string path)
+    public static Ctx Open(string path) => Open(path, null);
+
+    internal static Ctx Open(string path, Stream input)
     {
         var resolver = new DefaultAssemblyResolver();
         resolver.AddSearchDirectory(Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".");
@@ -38,7 +40,8 @@ public sealed class Ctx : IDisposable
         return new Ctx
         {
             InputPath = path,
-            Asm = AssemblyDefinition.ReadAssembly(path, parameters),
+            Asm = input == null ? AssemblyDefinition.ReadAssembly(path, parameters)
+                                : AssemblyDefinition.ReadAssembly(input, parameters),
         };
     }
 

@@ -65,8 +65,7 @@ public static class CeBundleReader
         var scanStart = Math.Max(0, data.Length - 4 * 1024 * 1024);
         for (var pos = data.Length - 12; pos >= scanStart; pos--)
         {
-            CeBundle bundle;
-            if (TryReadHeaderAt(data, pos, out bundle) && bundle.Entries.Count > 0)
+            if (TryReadHeaderAt(data, pos, out var bundle))
                 return bundle;
         }
         return null;
@@ -85,8 +84,7 @@ public static class CeBundleReader
         if (count < 1 || count > 20000) return false;
 
         var pos = offset + 12;
-        if (!TryReadString(data, ref pos, out var bundleId)) return false;
-        if (bundleId == null || bundleId.Length < 4 || bundleId.Length > 64) return false;
+        if (!TryReadString(data, ref pos, out var bundleId) || bundleId.Length < 4 || bundleId.Length > 64) return false;
 
         if (major >= 2)
         {

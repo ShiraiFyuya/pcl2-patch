@@ -43,68 +43,73 @@ public sealed class PatchRun
 /// </summary>
 public static class Patcher
 {
-    public static FileSnapshot Inspect(string path)
+    static T ReadTarget<T>(string path, Func<FileStream, Ctx, T> managed,
+        Func<byte[], CePatcher.Target, T> bundled, bool allowUnknown = false)
     {
-        var info = new FileInfo(path);
-        var snap = new FileSnapshot
-        {
-            Path = path,
-            Size = info.Length,
-            Sha256 = Hash(path),
-        };
-
+        using var file = File.OpenRead(path);
+        Ctx ctx;
         try
         {
-            using var c = Ctx.Open(path);
-            snap.AssemblyName = c.Asm.Name.Name;
-            snap.Version = c.Asm.Name.Version.ToString();
-            snap.Mvid = c.Mod.Mvid.ToString();
-            snap.Kind = c.Mod.Kind.ToString();
-            return snap;
+            ctx = Ctx.Open(path, file);
         }
         catch (Exception)
         {
-            // 不是托管程序集：再试 .NET 单文件 bundle（PCL-CE）
-            var data = File.ReadAllBytes(path);
-            if (CePatcher.TryOpen(data, out var ce))
-            {
-                snap.AssemblyName = "Plain Craft Launcher 2";
-                snap.Version = ce.Version;
-                snap.Mvid = "PCL-CE";
-                snap.Kind = "CE 单文件";
-                return snap;
-            }
+            file.Position = 0;
+            if (file.Length > int.MaxValue) throw new IOException("文件过大，无法读取为单个字节数组。");
+            using var reader = new BinaryReader(file);
+            var data = reader.ReadBytes((int)file.Length);
+            if (CePatcher.TryOpen(data, out var ce)) return bundled(data, ce);
+            if (allowUnknown) return default;
             throw;
         }
+        using (ctx) return managed(file, ctx);
     }
 
-    /// <summary>目标是否为 PCL-CE 单文件包。</summary>
-    public static bool IsCe(string path)
+    static FileSnapshot ManagedSnapshot(string path, FileStream input, Ctx c)
     {
-        try
+        var position = input.Position;
+        input.Position = 0;
+        var hash = Hash(input);
+        input.Position = position;
+        return new FileSnapshot
         {
-            using var c = Ctx.Open(path);
-            return false;
-        }
-        catch (Exception)
-        {
-            return CePatcher.TryOpen(File.ReadAllBytes(path), out _);
-        }
+            Path = path, Size = input.Length, Sha256 = hash,
+            AssemblyName = c.Asm.Name.Name, Version = c.Asm.Name.Version.ToString(),
+            Mvid = c.Mod.Mvid.ToString(), Kind = c.Mod.Kind.ToString(),
+        };
     }
 
-    public static List<PatchOutcome> Probe(string path, PatchOptions options)
+    static FileSnapshot CeSnapshot(string path, byte[] data, CePatcher.Target ce)
     {
-        if (IsCe(path))
+        using var input = new MemoryStream(data);
+        return new FileSnapshot
         {
-            var data = File.ReadAllBytes(path);
-            if (!CePatcher.TryOpen(data, out var ce))
-                return new List<PatchOutcome> { new PatchOutcome { Id = CePatcher.PatchId, Title = CePatcher.PatchTitle, State = PatchState.Failed, Detail = "无法解析 CE 单文件包" } };
+            Path = path, Size = data.Length, Sha256 = Hash(input),
+            AssemblyName = "Plain Craft Launcher 2", Version = ce.Version,
+            Mvid = "PCL-CE", Kind = "CE 单文件",
+        };
+    }
+
+    public static FileSnapshot Inspect(string path) => ReadTarget(path,
+        (file, c) => ManagedSnapshot(path, file, c), (data, ce) => CeSnapshot(path, data, ce));
+
+    static (byte[] Data, CePatcher.Target Target) ReadCe(string path) =>
+        ReadTarget<(byte[], CePatcher.Target)>(path, (_, _) => default, (data, ce) => (data, ce), allowUnknown: true);
+
+    public static bool IsCe(string path) => ReadCe(path).Target != null;
+
+    public static List<PatchOutcome> Probe(string path, PatchOptions options) => Probe(path, options, null);
+
+    public static List<PatchOutcome> Probe(string path, PatchOptions options, Action<FileSnapshot> inspected) =>
+        ReadTarget(path, (file, c) =>
+        {
+            inspected?.Invoke(ManagedSnapshot(path, file, c));
+            return Patches.Run(c, options, dry: true).ToList();
+        }, (data, ce) =>
+        {
+            inspected?.Invoke(CeSnapshot(path, data, ce));
             return new List<PatchOutcome> { CePatcher.Probe(data, ce) };
-        }
-
-        using var c = Ctx.Open(path);
-        return Patches.Run(c, options, dry: true).ToList();
-    }
+        });
 
     /// <summary>
     /// 打补丁。<paramref name="outputPath"/> 为 null 时原地写入（带备份）。
@@ -113,10 +118,12 @@ public static class Patcher
         bool backup, Action<string> log)
     {
         var run = new PatchRun { TargetPath = outputPath ?? inputPath };
+        var backupInPlace = outputPath == null && backup;
         if (log == null) log = _ => { };
 
-        if (IsCe(inputPath))
-            return RunCe(inputPath, outputPath, backup, log);
+        var bundle = ReadCe(inputPath);
+        if (bundle.Target != null)
+            return RunCe(inputPath, bundle, run, backupInPlace, log);
 
         var work = Path.Combine(Path.GetTempPath(), "pcl2-patch-" + Guid.NewGuid().ToString("N") + ".exe");
         File.Copy(inputPath, work, true);
@@ -125,16 +132,8 @@ public static class Patcher
         {
             using (var c = Ctx.Open(work))
             {
-                run.Snapshot = new FileSnapshot
-                {
-                    Path = inputPath,
-                    Size = new FileInfo(inputPath).Length,
-                    Sha256 = Hash(inputPath),
-                    AssemblyName = c.Asm.Name.Name,
-                    Version = c.Asm.Name.Version.ToString(),
-                    Mvid = c.Mod.Mvid.ToString(),
-                    Kind = c.Mod.Kind.ToString(),
-                };
+                using (var input = File.OpenRead(inputPath))
+                    run.Snapshot = ManagedSnapshot(inputPath, input, c);
 
                 log($"{run.Snapshot.AssemblyName} {run.Snapshot.Version}");
                 log($"SHA256 {run.Snapshot.Sha256}");
@@ -142,14 +141,7 @@ public static class Patcher
                 run.Probe = Patches.Run(c, options, dry: true).ToList();
                 foreach (var o in run.Probe) log(Line(o));
 
-                if (run.Probe.All(x => x.State is PatchState.Already or PatchState.Skipped))
-                {
-                    run.Success = true;
-                    run.NothingToDo = true;
-                    run.Message = "这个文件已经处理过，无需重复打补丁。";
-                    log(run.Message);
-                    return run;
-                }
+                if (FinishIfUnchanged(run, log)) return run;
 
                 if (run.Probe.Any(x => x.State == PatchState.Failed) && options.Strict)
                 {
@@ -176,32 +168,10 @@ public static class Patcher
                         log(run.Message);
                         return run;
                     }
-                    try { v.Mod.Dispose(); } catch { /* ignore */ }
                 }
-                log("回读自检: 通过");
-
-                if (outputPath == null && backup)
-                {
-                    var bak = inputPath + ".bak";
-                    if (!File.Exists(bak))
-                    {
-                        File.Copy(inputPath, bak);
-                        run.BackupPath = bak;
-                        log("备份: " + bak);
-                    }
-                    else
-                    {
-                        run.BackupPath = bak;
-                    }
-                }
-
-                File.Copy(staged, run.TargetPath, true);
+                WriteVerifiedFile(staged, run, backupInPlace, log);
                 try { File.Delete(staged); } catch { /* ignore */ }
-
-                run.Success = true;
-                run.Message = "已写入: " + run.TargetPath;
-                log(run.Message);
-                return run;
+                return FinishWrite(run, log);
             }
         }
         finally
@@ -211,28 +181,12 @@ public static class Patcher
     }
 
     /// <summary>PCL-CE 单文件包：等长原地改写，不需要重组 bundle。</summary>
-    static PatchRun RunCe(string inputPath, string outputPath, bool backup, Action<string> log)
+    static PatchRun RunCe(string inputPath, (byte[] Data, CePatcher.Target Target) bundle,
+        PatchRun run, bool backupInPlace, Action<string> log)
     {
-        var run = new PatchRun { TargetPath = outputPath ?? inputPath };
-        var data = File.ReadAllBytes(inputPath);
-
-        if (!CePatcher.TryOpen(data, out var ce))
-        {
-            run.Message = "不是可识别的 PCL-CE 单文件包。";
-            log(run.Message);
-            return run;
-        }
-
-        run.Snapshot = new FileSnapshot
-        {
-            Path = inputPath,
-            Size = data.Length,
-            Sha256 = Hash(inputPath),
-            AssemblyName = "Plain Craft Launcher 2",
-            Version = string.IsNullOrEmpty(ce.Version) ? "?" : ce.Version,
-            Mvid = "PCL-CE",
-            Kind = "CE 单文件",
-        };
+        var (data, ce) = bundle;
+        run.Snapshot = CeSnapshot(inputPath, data, ce);
+        if (string.IsNullOrEmpty(run.Snapshot.Version)) run.Snapshot.Version = "?";
         log($"{run.Snapshot.AssemblyName} {run.Snapshot.Version} (PCL-CE)");
         log($"SHA256 {run.Snapshot.Sha256}");
 
@@ -245,14 +199,7 @@ public static class Patcher
             log(run.Message);
             return run;
         }
-        if (run.Probe.All(x => x.State is PatchState.Already or PatchState.Skipped))
-        {
-            run.Success = true;
-            run.NothingToDo = true;
-            run.Message = "这个文件已经处理过，无需重复打补丁。";
-            log(run.Message);
-            return run;
-        }
+        if (FinishIfUnchanged(run, log)) return run;
 
         byte[] patched;
         try
@@ -292,34 +239,48 @@ public static class Patcher
                 log(run.Message);
                 return run;
             }
-            log("回读自检: 通过");
-
-            if (outputPath == null && backup)
-            {
-                var bak = inputPath + ".bak";
-                if (!File.Exists(bak))
-                {
-                    File.Copy(inputPath, bak);
-                    run.BackupPath = bak;
-                    log("备份: " + bak);
-                }
-                else
-                {
-                    run.BackupPath = bak;
-                }
-            }
-
-            File.Copy(staged, run.TargetPath, true);
-            run.Success = true;
-            run.Message = "已写入: " + run.TargetPath;
-            log(run.Message);
-            return run;
+            WriteVerifiedFile(staged, run, backupInPlace, log);
+            return FinishWrite(run, log);
         }
         finally
         {
             try { File.Delete(staged); } catch { /* ignore */ }
         }
     }
+
+    static bool FinishIfUnchanged(PatchRun run, Action<string> log)
+    {
+        if (!run.Probe.All(x => x.State is PatchState.Already or PatchState.Skipped)) return false;
+        run.Success = true;
+        run.NothingToDo = true;
+        run.Message = "这个文件已经处理过，无需重复打补丁。";
+        log(run.Message);
+        return true;
+    }
+
+    static void WriteVerifiedFile(string staged, PatchRun run, bool backupInPlace, Action<string> log)
+    {
+        log("回读自检: 通过");
+        if (backupInPlace)
+        {
+            run.BackupPath = run.TargetPath + ".bak";
+            if (!File.Exists(run.BackupPath))
+            {
+                File.Copy(run.TargetPath, run.BackupPath);
+                log("备份: " + run.BackupPath);
+            }
+        }
+        File.Copy(staged, run.TargetPath, true);
+    }
+
+    static PatchRun FinishWrite(PatchRun run, Action<string> log)
+    {
+        run.Success = true;
+        run.Message = "已写入: " + run.TargetPath;
+        log(run.Message);
+        return run;
+    }
+
     public static string Line(PatchOutcome o)
     {
         var mark = o.State switch
@@ -334,8 +295,13 @@ public static class Patcher
 
     public static string Hash(string path)
     {
-        using var sha = SHA256.Create();
         using var fs = File.OpenRead(path);
-        return BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "");
+        return Hash(fs);
+    }
+
+    static string Hash(Stream input)
+    {
+        using var sha = SHA256.Create();
+        return BitConverter.ToString(sha.ComputeHash(input)).Replace("-", "");
     }
 }

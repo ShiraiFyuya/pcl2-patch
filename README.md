@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
 
 <img src="docs/logo.png" width="96" alt="pcl2-patch" />
 

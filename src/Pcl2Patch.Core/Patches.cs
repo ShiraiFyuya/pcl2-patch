@@ -609,11 +609,14 @@ public static class Patches
                                                      && x.Parameters[0].ParameterType.FullName == "System.Boolean")
                     ?? throw new PatchException("找不到 UpdateStart(bool …)");
             if (m.Parameters[0].ParameterType.FullName != "System.Boolean")
-                throw new PatchException("UpdateStart 首参不是 bool");
+            if (!m.IsStatic || m.ReturnType.MetadataType != MetadataType.Void)
+                throw new PatchException("UpdateStart 不符合预期的静态 void 签名（首参 bool）");
 
-            var first = m.Body.Instructions[0];
-            if (first.OpCode == OpCodes.Ldarg_0 && first.Next?.OpCode == OpCodes.Brfalse && first.Next.Next?.OpCode == OpCodes.Ret)
-                return Ok(id, title, PatchState.Already, "已是空实现");
+            var first = Ctx.First(m);
+            var branch = first.Next;
+            if (first.OpCode == OpCodes.Ldarg_0 && branch?.OpCode == OpCodes.Brfalse &&
+                branch.Next?.OpCode == OpCodes.Ret && branch.Operand == branch.Next.Next)
+                return Ok(id, title, PatchState.Already, "静默调用已直接返回");
 
             if (dry) return Ok(id, title, PatchState.Applied, "可定位（方法入口插入 early-return）");
 
