@@ -40,6 +40,7 @@ public static class Patches
 {
     public static readonly (string Id, string Title)[] Catalog =
     {
+        ("devkey",     "下载/安装总开关"),
         ("download",   "Minecraft 版本下载"),
         ("nav",        "下载入口"),
         ("entries",    "其余下载入口"),
@@ -54,6 +55,7 @@ public static class Patches
     {
         var list = new List<PatchOutcome>
         {
+            DeveloperKey(c, dry),
             Download(c, o, dry),
             Modpack(c, o, dry),
         };
@@ -101,6 +103,8 @@ public static class Patches
     // =======================================================================
     static PatchOutcome Download(Ctx c, PatchOptions o, bool dry)
     {
+        if (HasDeveloperKey(c))
+            return Skip("download", "Minecraft 版本下载", "新版由 HasDeveloperKey 统一控制");
         const string id = "download", title = "Minecraft 版本下载";
         try
         {
@@ -173,6 +177,8 @@ public static class Patches
 
     static PatchOutcome Modpack(Ctx c, PatchOptions o, bool dry)
     {
+        if (HasDeveloperKey(c))
+            return Skip("modpack", "整合包安装分派", "新版由 HasDeveloperKey 统一控制");
         const string id = "modpack", title = "整合包安装分派";
         try
         {
@@ -327,6 +333,8 @@ public static class Patches
     // =======================================================================
     static PatchOutcome OtherEntries(Ctx c, PatchOptions o, bool dry)
     {
+        if (HasDeveloperKey(c))
+            return Skip("entries", "其余下载入口", "新版由 HasDeveloperKey 统一控制");
         const string id = "entries", title = "其余下载入口";
         try
         {
@@ -555,12 +563,51 @@ public static class Patches
     // =======================================================================
     // 4. 静默自动更新
     // =======================================================================
+    // =======================================================================
+    // 2.99.1.x：作者把 RestrictMcDownload 换成了运行时标志 HasDeveloperKey
+    //   PageDownloadInstall / ModpackInstall 都看这个属性，
+    //   直接让它恒返回 true，下载页、整合包安装、本地导入一起解锁。
+    // =======================================================================
+    static bool HasDeveloperKey(Ctx c) =>
+        c.TypeOrNull("PCL.ModSecret")?.Methods.Any(m => m.Name == "get_HasDeveloperKey") == true;
+
+    static PatchOutcome DeveloperKey(Ctx c, bool dry)
+    {
+        const string id = "devkey", title = "下载/安装总开关";
+        try
+        {
+            var type = c.TypeOrNull("PCL.ModSecret");
+            var getter = type?.Methods.FirstOrDefault(m => m.Name == "get_HasDeveloperKey" && m.Parameters.Count == 0);
+            if (getter == null)
+                return Skip(id, title, "该版本没有 HasDeveloperKey");
+
+            var first = getter.Body.Instructions[0];
+            if (first.OpCode == OpCodes.Ldc_I4_1 && first.Next?.OpCode == OpCodes.Ret)
+                return Ok(id, title, PatchState.Already, "已是放行状态");
+
+            if (dry)
+                return Ok(id, title, PatchState.Applied, "可定位（HasDeveloperKey 恒为 true）");
+
+            var body = new MethodBody(getter) { MaxStackSize = 1 };
+            var il = body.GetILProcessor();
+            il.Append(il.Create(OpCodes.Ldc_I4_1));
+            il.Append(il.Create(OpCodes.Ret));
+            getter.Body = body;
+
+            return Ok(id, title, PatchState.Applied, "HasDeveloperKey -> true");
+        }
+        catch (PatchException ex) { return Fail(id, title, ex.Message); }
+    }
     static PatchOutcome SilentUpdate(Ctx c, PatchOptions o, bool dry)
     {
         const string id = "silent", title = "静默自动更新";
         try
         {
-            var m = c.Method("PCL.ModSecret", "UpdateStart", 2);
+            var type0 = c.Type("PCL.ModSecret");
+            var m = type0.Methods.FirstOrDefault(x => x.Name == "UpdateStart"
+                                                     && (x.Parameters.Count == 1 || x.Parameters.Count == 2)
+                                                     && x.Parameters[0].ParameterType.FullName == "System.Boolean")
+                    ?? throw new PatchException("找不到 UpdateStart(bool …)");
             if (m.Parameters[0].ParameterType.FullName != "System.Boolean")
                 throw new PatchException("UpdateStart 首参不是 bool");
 

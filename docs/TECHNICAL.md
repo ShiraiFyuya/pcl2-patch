@@ -100,3 +100,14 @@ CE 的 exe 是 apphost + bundle（Bundle v6），内嵌 93 个托管程序集，
 ### 版本判定
 
 `PCL.Core.dll` 里没有 `RegionAssessment` 时（早期 CE 没有地区限制），该项显示为「跳过」，不会报错。
+## PCL 2.99.1.x：HasDeveloperKey
+
+2.99.1.x 把编译期常量 `RestrictMcDownload` 换成了运行时标志：
+
+```csharp
+public static bool HasDeveloperKey =>
+    Configs.DeveloperKey.Get() == AesDecrypt("AWFKKVH3qsQc…", "EncryptKey");
+```
+
+下载页、整合包安装、本地导入按钮全部看这个属性。因此 2.99.1.1 只需要**一处**改动
+（`get_HasDeveloperKey` 恒返回 true），其余补丁项自动跳过；旧版本那套「还原入口 / 重建分派」在新版上不再需要。
