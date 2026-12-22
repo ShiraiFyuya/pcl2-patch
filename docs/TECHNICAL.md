@@ -100,7 +100,7 @@ CE 的 exe 是 apphost + bundle（Bundle v6），内嵌 93 个托管程序集，
 ### 版本判定
 
 `PCL.Core.dll` 里没有 `RegionAssessment` 时（早期 CE 没有地区限制），该项显示为「跳过」，不会报错。
-## PCL 2.99.1.x：HasDeveloperKey
+## PCL 2.99.1.x / 2.99.2.0：HasDeveloperKey
 
 2.99.1.x 把编译期常量 `RestrictMcDownload` 换成了运行时标志：
 

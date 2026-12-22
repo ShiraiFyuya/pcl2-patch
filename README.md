@@ -27,7 +27,7 @@
 <a href="https://github.com/Meloong-Git/PCL">
   <img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FShiraiFyuya%2Fpcl2-patch%2Fmain%2Fdocs%2Fpcl-version.json&query=%24.version&label=PCL2%20%E6%9C%80%E6%96%B0&color=4A5568" alt="PCL2 最新" />
 </a>
-<img src="https://img.shields.io/badge/%E9%80%82%E9%85%8D-2.99.0.0%20%7C%202.99.0.1-4A5568" alt="适配" />
+<img src="https://img.shields.io/badge/%E9%80%82%E9%85%8D-2.99.0.0%20%7C%202.99.0.1%20%7C%202.99.1.1%20%7C%202.99.2.0-4A5568" alt="适配" />
 <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-4A5568" alt="Windows" />
 
 <br/><br/>
@@ -48,6 +48,7 @@
 
 | 启动器 | 版本 | 状态 | 补丁项 | 说明 |
 | :--- | :--- | :---: | :---: | :--- |
+| PCL2 | `2.99.2.0` | ✅ 已适配 | **4** | 同上：`HasDeveloperKey` 总开关；已实测下载页、整合包安装与本地导入 |
 | PCL2 | `2.99.1.1` | ✅ 已适配 | **4** | 新版把限制换成了 `HasDeveloperKey`，一处开关解锁下载页、整合包安装与本地导入 |
 | PCL2 | `2.99.0.1` | ✅ 已适配 | **7** | 还原「原版游戏」入口与启动页下载按钮，并恢复整合包安装分派 |
 | PCL2 | `2.99.0.0` | ✅ 已适配 | **5** | 另 2 项该版本没有对应改动，自动跳过 |
